@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>Juice</string>
+	<key>CFBundleExecutable</key>
+	<string>Juice</string>
+	<key>CFBundleIconFile</key>
+	<string>Juice</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.juice.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Juice</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.juice.app.automation</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>juice</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Juice 只读取已连接蓝牙配件的剩余电量，不写入设备、不收集位置信息。</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>GPL-3.0 开源软件。</string>
+</dict>
+</plist>

@@ -1,0 +1,16 @@
+xcuserdata/
+
+*.hmap
+
+timeline.xctimeline
+playground.xcworkspace
+
+build/
+.claude/
+.DS_Store
+.build/
+Build/
+Dist/
+qa/
+design-qa.md
+html/

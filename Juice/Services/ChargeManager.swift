@@ -1,0 +1,976 @@
+import AppKit
+import Defaults
+import Foundation
+import IOKit.pwr_mgt
+import Observation
+import os.log
+import smc_power
+import JuiceShared
+
+enum CalibrationStage: String {
+    case idle
+    case chargingToFull
+    case dischargingToLow
+    case rechargingToFull
+    case holdingAtFull
+    case restoringLimit
+
+    var title: String {
+        switch self {
+        case .idle: JuiceL10n.t("空闲", "Idle")
+        case .chargingToFull: JuiceL10n.t("校准：充电至 100%", "Calibration: Charging to 100%")
+        case .dischargingToLow: JuiceL10n.t("校准：正在放电", "Calibration: Discharging")
+        case .rechargingToFull: JuiceL10n.t("校准：重新充电至 100%", "Calibration: Recharging to 100%")
+        case .holdingAtFull: JuiceL10n.t("校准：满电保持", "Calibration: Holding at Full")
+        case .restoringLimit: JuiceL10n.t("校准：恢复充电上限", "Calibration: Restoring Charge Limit")
+        }
+    }
+}
+
+enum ChargeOperationStatus: Equatable {
+    case monitoring
+    case charging
+    case paused
+    case sailing
+    case discharging(target: Int)
+    case topUp
+    case heatProtection
+    case sleeping
+    case calibration(CalibrationStage)
+
+    var title: String {
+        switch self {
+        case .monitoring: JuiceL10n.t("只读监测")
+        case .charging: JuiceL10n.t("等待充电", "Waiting to Charge")
+        case .paused: JuiceL10n.t("充电已暂停")
+        case .sailing: JuiceL10n.t("巡航中")
+        case .discharging(let target):
+            JuiceL10n.t("正在放电至 \(target)%", "Discharging to \(target)%")
+        case .topUp: JuiceL10n.t("临时充至 100%")
+        case .heatProtection: JuiceL10n.t("高温保护")
+        case .sleeping: JuiceL10n.t("睡眠保护")
+        case .calibration(let stage): stage.title
+        }
+    }
+}
+
+@MainActor
+@Observable
+class ChargeManager {
+    private let batteryService: BatteryService
+
+    private var metricsObservation: Task<Void, Never>?
+    private var settingsObservation: Task<Void, Never>?
+    private var scheduleObservation: Task<Void, Never>?
+
+    private var lastAdapterConnected: Bool?
+    private var lastManageChargingEnabled: Bool?
+    private var limitPolicy = ChargeLimitPolicy()
+    private var lastLimit: Int?
+    private var lastAutomaticDischarge: Bool?
+    private var heatProtectionPaused = false
+    private var heatProtectionReviewDate = Date.distantPast
+    private var isSystemSleeping = false
+    private var isDisablingControl = false
+    private struct PowerRequest: Equatable {
+        let charging: Bool
+        let adapter: Bool
+        let managed: Bool
+        let stopWhileSleeping: Bool
+        let resetOnDisconnect: Bool
+        let chargeCeiling: Int
+        let rechargeBelow: Int
+    }
+    private var pendingPowerRequest: PowerRequest?
+    private var appliedPowerRequest: PowerRequest?
+    private var powerTask: Task<Void, Never>?
+    private var verificationTask: Task<Void, Never>?
+    private var wakeTask: Task<Void, Never>?
+    private var lastPowerApplication = Date.distantPast
+
+    private(set) var topUpActive = Defaults[.topUpActive]
+    private(set) var forceDischargeActive = false
+    private(set) var manualPauseActive = Defaults[.manualPauseActive]
+    /// 「恢复正常模式」捷径：电池供电时临时关闭低电量模式，接通适配器自动恢复。
+    private(set) var lowPowerOverrideActive = false
+    private(set) var calibrationStage =
+        CalibrationStage(rawValue: Defaults[.calibrationStage]) ?? .idle
+    private(set) var operationStatus: ChargeOperationStatus = .monitoring
+    private var serviceControlError: String?
+    private var chargingControlError: String?
+    private var adapterControlError: String?
+    /// 「恢复正常模式」执行失败时的独立错误位（不影响充电控制语义）。
+    private var lowPowerControlError: String?
+    /// 开启「恢复正常模式」前系统的低电量模式原值，插电时按它恢复。
+    private var savedLowPowerModeEnabled: Bool?
+
+    var chargeLimitOverrideActive: Bool { topUpActive }
+    var controlDiagnostics: [String: String] {
+        [
+            "sleeping": String(isSystemSleeping),
+            "requestedCharging": pendingPowerRequest.map { String($0.charging) } ?? "unknown",
+            "requestedAdapter": pendingPowerRequest.map { String($0.adapter) } ?? "unknown",
+            "appliedCharging": appliedPowerRequest.map { String($0.charging) } ?? "unverified",
+            "appliedAdapter": appliedPowerRequest.map { String($0.adapter) } ?? "unverified",
+            "reachedLimit": String(limitPolicy.reachedLimit),
+            "automaticDischargeActive": String(limitPolicy.automaticDischargeActive),
+        ]
+    }
+    private var powerFlowError: String?
+    private var powerHoldVerified = false
+
+    var controlError: String? {
+        guard let rawError =
+            serviceControlError ?? chargingControlError ?? adapterControlError
+            ?? lowPowerControlError ?? powerFlowError
+        else {
+            return nil
+        }
+        return JuiceL10n.controlError(rawError)
+    }
+    var operationStatusTitle: String {
+        if controlError != nil { return JuiceL10n.t("充电控制未生效") }
+        if let request = pendingPowerRequest, request.managed, !request.charging,
+           request.adapter, batteryService.adapterMetrics.adapterConnected, !powerHoldVerified {
+            return JuiceL10n.t("暂停供电状态待确认", "Verifying charging hold and power flow")
+        }
+        // Only report "Charging" once the hardware actually confirms current is
+        // flowing (batteryPower > 0). While the policy has requested charging but
+        // the system has not caught up yet, keep the conservative "Waiting to
+        // Charge" so we never claim charging the helper accepted but never
+        // delivered.
+        if operationStatus == .charging, batteryService.metrics.isCharging {
+            return JuiceL10n.t("正在充电", "Charging")
+        }
+        return operationStatus.title
+    }
+    /// Whether the hero card should offer a one-tap repair entry. True only when
+    /// control is failing for a helper/authorization reason (not a transient SMC
+    /// command error) and charging control is actually enabled.
+    var canQuickRepair: Bool {
+        guard controlError != nil,
+              Defaults[.manageCharging],
+              !ChargingHelperManager.shared.isRunningFromDiskImage
+        else { return false }
+        return ChargingHelperManager.shared.needsRepair
+    }
+    private var sleepAssertionID: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
+
+    private let logger = Logger(
+        subsystem: "com.juice.app",
+        category: "ChargeManager"
+    )
+
+    init(batteryService: BatteryService) {
+        self.batteryService = batteryService
+        startObservingMetrics()
+        startObservingSettings()
+        startScheduleMonitoring()
+    }
+
+    private func startObservingMetrics() {
+        metricsObservation = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                self.evaluate(controlState: self.batteryService.controlState)
+                await withCheckedContinuation { continuation in
+                    withObservationTracking {
+                        _ = self.batteryService.controlState
+                    } onChange: {
+                        Task { @MainActor in
+                            continuation.resume()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func startObservingSettings() {
+        settingsObservation = Task { [weak self] in
+            for await _ in Defaults.updates(
+                [
+                    .manageCharging, .sailingMode, .automaticDischarge,
+                    .disableSleepUntilChargeLimit,
+                    .enableHeatProtectionMode, .manageMagSafeLED, .useHardwarePercentage,
+                    .chargeLimit, .sailingModeLimit, .heatProtectionLimit,
+                    .heatProtectionMagSafeLEDState, .stopChargingWhenAppClosed,
+                    .stopChargingWhileSleeping, .calibrationLowLevel,
+                    .calibrationHoldMinutes,
+                ],
+                initial: false
+            ) {
+                guard let self else { return }
+                self.configureHelperDisconnectPolicy()
+                self.evaluate(controlState: self.batteryService.controlState)
+            }
+        }
+    }
+
+    private func startScheduleMonitoring() {
+        scheduleObservation = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                for task in ScheduleStore.shared.takeDueTasks() {
+                    self.executeScheduledTask(task)
+                }
+                self.evaluate(controlState: self.batteryService.controlState)
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
+    private func executeScheduledTask(_ task: ScheduleTask) {
+        logger.info("Executing scheduled task: \(task.summary)")
+        switch task.action {
+        case .setChargeLimit:
+            Defaults[.chargeLimit] = min(max(task.value, 20), 100)
+            resumeNormalManagement()
+        case .startCalibration:
+            startCalibration()
+        case .topUp:
+            startTopUp()
+        case .pauseCharging:
+            pauseCharging()
+        case .dischargeTo:
+            startDischarge(to: task.value)
+        case .resumeCharging:
+            resumeNormalManagement()
+        }
+    }
+
+    private func evaluate(controlState: BatteryControlState) {
+        guard !isDisablingControl else { return }
+        guard !JuiceRuntime.isUIPreview else {
+            operationStatus = .monitoring
+            return
+        }
+
+        var stateWasCleared = false
+
+        if controlState.adapterConnected != lastAdapterConnected {
+            logger.info("Adapter connection changed: \(controlState.adapterConnected)")
+            lastAdapterConnected = controlState.adapterConnected
+            clearCachedState()
+            stateWasCleared = true
+            // 「恢复正常模式」随插电自动失效，恢复用户原本的低电量模式设置。
+            if controlState.adapterConnected, lowPowerOverrideActive || savedLowPowerModeEnabled != nil {
+                restoreLowPowerMode()
+            }
+        }
+
+        guard !isSystemSleeping else { return } // The daemon owns the sleep transition.
+
+        guard Defaults[.manageCharging], controlState.adapterConnected else {
+            if topUpActive, !controlState.adapterConnected {
+                setTopUpActive(false)
+            }
+            if forceDischargeActive, !controlState.adapterConnected {
+                forceDischargeActive = false
+            }
+            operationStatus = .monitoring
+            clearControlErrors()
+            resetToDefaults()
+            return
+        }
+
+        guard !ChargingHelperManager.shared.isRunningFromDiskImage else {
+            operationStatus = .monitoring
+            serviceControlError =
+                ChargingHelperManagerError.runningFromDiskImage.localizedDescription
+            return
+        }
+
+        if lastManageChargingEnabled != true {
+            lastManageChargingEnabled = true
+            clearCachedState()
+            stateWasCleared = true
+        }
+
+        let batteryPercentage =
+            Defaults[.useHardwarePercentage]
+            ? controlState.hardwareBatteryPercentage : controlState.batteryPercentage
+        advanceCalibrationIfNeeded(batteryPercentage: batteryPercentage)
+
+        var desiredCharging = false
+        var desiredAdapter = true
+        var desiredLED: MagSafeLEDState?
+        var chargingStateReason: String?
+        let chargeLimit = Defaults[.chargeLimit]
+        if lastLimit != chargeLimit || lastAutomaticDischarge != Defaults[.automaticDischarge] {
+            limitPolicy = ChargeLimitPolicy()
+            stateWasCleared = true
+            lastLimit = chargeLimit
+            lastAutomaticDischarge = Defaults[.automaticDischarge]
+        }
+
+        if manualPauseActive {
+            desiredCharging = false
+            desiredAdapter = true
+            desiredLED = Defaults[.manageMagSafeLED] ? .green : nil
+            chargingStateReason = JuiceL10n.t(
+                "已手动暂停充电",
+                "Charging paused manually"
+            )
+            operationStatus = .paused
+        } else if calibrationStage != .idle {
+            applyCalibrationPolicy(
+                batteryPercentage: batteryPercentage,
+                desiredCharging: &desiredCharging,
+                desiredAdapter: &desiredAdapter,
+                desiredLED: &desiredLED,
+                reason: &chargingStateReason
+            )
+            operationStatus = .calibration(calibrationStage)
+        } else if topUpActive {
+            desiredCharging = true
+            desiredAdapter = true
+            desiredLED = Defaults[.manageMagSafeLED] ? .orange : nil
+            chargingStateReason = JuiceL10n.t(
+                "正在临时将电池充至 100%",
+                "Temporarily charging the battery to 100%"
+            )
+            operationStatus = .topUp
+        } else if forceDischargeActive {
+            let target = min(max(Defaults[.forcedDischargeTarget], 20), 100)
+            desiredCharging = false
+            if batteryPercentage > target {
+                desiredAdapter = false
+                operationStatus = .discharging(target: target)
+                chargingStateReason = JuiceL10n.t(
+                    "正在放电至 \(target)%",
+                    "Discharging to \(target)%"
+                )
+            } else {
+                forceDischargeActive = false
+                manualPauseActive = true
+                Defaults[.manualPauseActive] = true
+                desiredAdapter = true
+                operationStatus = .paused
+                chargingStateReason = JuiceL10n.t(
+                    "已达到 \(target)% 的放电目标",
+                    "The \(target)% discharge target has been reached"
+                )
+            }
+        } else {
+            let target = limitPolicy.evaluate(
+                percentage: batteryPercentage, limit: chargeLimit,
+                sailing: Defaults[.sailingMode], sailingRange: Defaults[.sailingModeLimit],
+                automaticDischarge: Defaults[.automaticDischarge], initialize: stateWasCleared
+            )
+            desiredCharging = target.charging
+            desiredAdapter = target.adapter
+            desiredLED = Defaults[.manageMagSafeLED] ? (desiredCharging ? .orange : .green) : nil
+            operationStatus = !desiredAdapter ? .discharging(target: chargeLimit)
+                : desiredCharging ? .charging
+                : Defaults[.sailingMode] && batteryPercentage < chargeLimit ? .sailing : .paused
+            chargingStateReason = desiredCharging
+                ? JuiceL10n.t("正在充电至 \(chargeLimit)%", "Charging to \(chargeLimit)%")
+                : JuiceL10n.t("已请求停止充电并保持适配器连接", "Requested charging hold with adapter connected")
+        }
+
+        if calibrationStage == .idle {
+            applyHeatProtectionIfNeeded(
+                temperature: controlState.batteryTemperature,
+                desiredCharging: &desiredCharging,
+                desiredLED: &desiredLED,
+                reason: &chargingStateReason
+            )
+        } else {
+            heatProtectionPaused = false
+        }
+
+        let capabilities = batteryService.deviceCapabilities
+
+        requestPower(charging: desiredCharging, adapter: desiredAdapter,
+                     managed: true, reason: chargingStateReason)
+        if let desiredLED, capabilities.hasMagSafe, capabilities.magsafeLEDControl {
+            setLED(state: desiredLED)
+        }
+
+        let shouldPreventSleep = Defaults[.disableSleepUntilChargeLimit]
+            && desiredCharging == true
+        updateSleepAssertion(shouldPreventSleep: shouldPreventSleep)
+    }
+
+    private func advanceCalibrationIfNeeded(batteryPercentage: Int) {
+        if topUpActive && batteryPercentage >= 100 {
+            setTopUpActive(false)
+        }
+
+        switch calibrationStage {
+        case .idle:
+            return
+        case .chargingToFull where batteryPercentage >= 100:
+            setCalibrationStage(.dischargingToLow)
+        case .dischargingToLow where batteryPercentage <= Defaults[.calibrationLowLevel]:
+            setCalibrationStage(.rechargingToFull)
+        case .rechargingToFull where batteryPercentage >= 100:
+            Defaults[.calibrationHoldUntil] = Date()
+                .addingTimeInterval(Double(Defaults[.calibrationHoldMinutes]) * 60)
+                .timeIntervalSince1970
+            setCalibrationStage(.holdingAtFull)
+        case .holdingAtFull
+            where Date().timeIntervalSince1970 >= Defaults[.calibrationHoldUntil]:
+            setCalibrationStage(.restoringLimit)
+        case .restoringLimit
+            where batteryPercentage <= Defaults[.calibrationOriginalLimit]:
+            setCalibrationStage(.idle)
+            Defaults[.calibrationHoldUntil] = 0
+        default:
+            return
+        }
+    }
+
+    private func applyCalibrationPolicy(
+        batteryPercentage: Int,
+        desiredCharging: inout Bool,
+        desiredAdapter: inout Bool,
+        desiredLED: inout MagSafeLEDState?,
+        reason: inout String?
+    ) {
+        switch calibrationStage {
+        case .idle:
+            return
+        case .chargingToFull, .rechargingToFull:
+            desiredCharging = true
+            desiredAdapter = true
+            desiredLED = Defaults[.manageMagSafeLED] ? .orange : nil
+            reason = calibrationStage.title
+        case .dischargingToLow:
+            desiredCharging = false
+            desiredAdapter = false
+            desiredLED = Defaults[.manageMagSafeLED] ? .blinkOrangeSlow : nil
+            reason = JuiceL10n.t(
+                "\(calibrationStage.title)，目标 \(Defaults[.calibrationLowLevel])%",
+                "\(calibrationStage.title), target \(Defaults[.calibrationLowLevel])%"
+            )
+        case .holdingAtFull:
+            desiredCharging = false
+            desiredAdapter = true
+            desiredLED = Defaults[.manageMagSafeLED] ? .green : nil
+            reason = calibrationStage.title
+        case .restoringLimit:
+            desiredCharging = false
+            desiredAdapter = batteryPercentage <= Defaults[.calibrationOriginalLimit]
+            desiredLED = Defaults[.manageMagSafeLED] ? .blinkOrangeSlow : nil
+            reason = JuiceL10n.t(
+                "\(calibrationStage.title)，目标 \(Defaults[.calibrationOriginalLimit])%",
+                "\(calibrationStage.title), target \(Defaults[.calibrationOriginalLimit])%"
+            )
+        }
+    }
+
+    private func applyHeatProtectionIfNeeded(
+        temperature: Double,
+        desiredCharging: inout Bool,
+        desiredLED: inout MagSafeLEDState?,
+        reason: inout String?
+    ) {
+        guard Defaults[.enableHeatProtectionMode] else {
+            heatProtectionPaused = false
+            return
+        }
+
+        // Heat protection only overrides an active charge request. Manual pause,
+        // discharge, and calibration hold states should keep their own status.
+        guard desiredCharging || heatProtectionPaused else { return }
+
+        let threshold = Double(Defaults[.heatProtectionLimit])
+        let now = Date()
+
+        if temperature > threshold && !heatProtectionPaused {
+            heatProtectionPaused = true
+            heatProtectionReviewDate = now.addingTimeInterval(300)
+        } else if heatProtectionPaused && now >= heatProtectionReviewDate {
+            if temperature > threshold - 1 {
+                heatProtectionReviewDate = now.addingTimeInterval(300)
+            } else {
+                heatProtectionPaused = false
+            }
+        }
+
+        guard heatProtectionPaused else { return }
+        desiredCharging = false
+        operationStatus = .heatProtection
+        reason =
+            JuiceL10n.t(
+                "电池温度为 \(temperature.formatted(.number.precision(.fractionLength(1))))°C，已超过 \(Defaults[.heatProtectionLimit])°C 的设定上限",
+                "Battery temperature is \(temperature.formatted(.number.precision(.fractionLength(1))))°C, above the \(Defaults[.heatProtectionLimit])°C limit"
+            )
+        if Defaults[.manageMagSafeLED] {
+            desiredLED = Defaults[.heatProtectionMagSafeLEDState]
+        }
+    }
+
+    private func setCalibrationStage(_ stage: CalibrationStage) {
+        calibrationStage = stage
+        Defaults[.calibrationStage] = stage.rawValue
+        logger.info("Calibration stage changed to \(stage.rawValue)")
+    }
+
+    private func setTopUpActive(_ active: Bool) {
+        topUpActive = active
+        Defaults[.topUpActive] = active
+    }
+
+    private func clearCachedState() {
+        limitPolicy = ChargeLimitPolicy()
+    }
+
+    private func resetToDefaults() {
+        limitPolicy = ChargeLimitPolicy()
+        lastManageChargingEnabled = false
+        updateSleepAssertion(shouldPreventSleep: false)
+        guard Defaults[.manageCharging] || ChargingHelperManager.shared.isInstalled else { return }
+        let capabilities = batteryService.deviceCapabilities
+        // Pre-arm sleep protection even when the charger is currently unplugged.
+        requestPower(charging: !manualPauseActive || !Defaults[.manageCharging],
+                     adapter: true, managed: Defaults[.manageCharging])
+        if capabilities.hasMagSafe, capabilities.magsafeLEDControl {
+            setLED(state: .reset)
+        }
+    }
+
+    private func requestPower(charging: Bool, adapter: Bool, managed: Bool, reason: String? = nil) {
+        let normalLimit = calibrationStage == .idle && !topUpActive
+        let ceiling = normalLimit ? min(100, max(20, Defaults[.chargeLimit])) : 100
+        let range = normalLimit && Defaults[.sailingMode] ? max(2, Defaults[.sailingModeLimit]) : 2
+        pendingPowerRequest = PowerRequest(
+            charging: charging, adapter: adapter, managed: managed,
+            stopWhileSleeping: Defaults[.stopChargingWhileSleeping],
+            resetOnDisconnect: !Defaults[.stopChargingWhenAppClosed],
+            chargeCeiling: ceiling, rechargeBelow: max(0, ceiling - range)
+        )
+        guard powerTask == nil else { return }
+        guard pendingPowerRequest != appliedPowerRequest
+            || Date().timeIntervalSince(lastPowerApplication) >= 30 else { return }
+        powerTask = Task { [weak self] in
+            guard let self else { return }
+            defer { powerTask = nil }
+            while !Task.isCancelled, let request = pendingPowerRequest {
+                do {
+                    // 持久化策略与「应用关闭时停止管理」互斥：用户选择了让控制
+                    // 在应用退出后继续持有，才允许开机时由 daemon 提前恢复。
+                    try await batteryService.applyPowerPolicy(
+                        charging: request.charging, adapter: request.adapter, managed: request.managed,
+                        stopWhileSleeping: request.stopWhileSleeping,
+                        resetOnDisconnect: request.resetOnDisconnect,
+                        persistAcrossReboot: !request.resetOnDisconnect,
+                        chargeCeiling: request.chargeCeiling, rechargeBelow: request.rechargeBelow
+                    )
+                    let changed = appliedPowerRequest != request
+                    appliedPowerRequest = request
+                    lastPowerApplication = Date()
+                    guard pendingPowerRequest == request else { continue }
+                    clearControlErrors()
+                    batteryService.scheduleSinglePoll()
+                    if changed { schedulePowerVerification(request) }
+                } catch {
+                    appliedPowerRequest = nil
+                    guard pendingPowerRequest == request else { continue }
+                    let text = JuiceL10n.t(
+                        "充电控制未生效：\(error.localizedDescription)",
+                        "Charging control did not take effect: \(error.localizedDescription)"
+                    )
+                    ControlMonitorLog.write("applyPowerPolicy FAILED: \(error.localizedDescription)")
+                    chargingControlError = text
+                    logger.error("POWER_REQUEST_FAILED \(error.localizedDescription, privacy: .public)")
+                }
+                break
+            }
+        }
+    }
+
+    private func schedulePowerVerification(_ request: PowerRequest) {
+        verificationTask?.cancel()
+        powerFlowError = nil
+        powerHoldVerified = false
+        guard request.managed, !request.charging, request.adapter else { return }
+        verificationTask = Task { [weak self] in
+            var verification = ChargeHoldVerification()
+            var lastSample: Date?
+            // 刚切入保持请求时固件有停充滞后，电流可能再流几十秒。前 4 个
+            // 采样（≈32s）不计入连续失败，避免「已请求暂停，但电池仍持续
+            // 充电」在滞后窗口内误报（2026-11-21 方案 A）。
+            var graceSamplesRemaining = 4
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                guard let self, pendingPowerRequest == request, !isSystemSleeping else { return }
+                await batteryService.refreshPowerForVerification()
+                guard !Task.isCancelled, pendingPowerRequest == request, !isSystemSleeping else { return }
+                guard batteryService.adapterMetrics.adapterConnected else {
+                    verification = ChargeHoldVerification()
+                    powerHoldVerified = false
+                    powerFlowError = nil
+                    continue
+                }
+                guard let sampleDate = batteryService.lastPowerSampleDate,
+                      sampleDate != lastSample, Date().timeIntervalSince(sampleDate) < 15 else {
+                    verification = ChargeHoldVerification()
+                    powerHoldVerified = false
+                    continue
+                }
+                lastSample = sampleDate
+                let result = verification.sample(batteryPower: batteryService.metrics.batteryPower)
+                if graceSamplesRemaining > 0 {
+                    graceSamplesRemaining -= 1
+                    // 宽限期内保持成功照常成立，但充/放电采样不积累连续失败计数。
+                    if result == .charging || result == .discharging {
+                        verification = ChargeHoldVerification()
+                    }
+                    powerHoldVerified = false
+                    continue
+                }
+                switch result {
+                case .pending: powerHoldVerified = false
+                case .held:
+                    powerHoldVerified = true
+                    powerFlowError = nil
+                case .charging:
+                    powerHoldVerified = false
+                    powerFlowError = JuiceL10n.t(
+                        "已请求暂停，但电池仍持续充电；尚未实现限充保持。",
+                        "Charging hold requested, but the battery is still charging."
+                    )
+                case .discharging:
+                    powerHoldVerified = false
+                    powerFlowError = JuiceL10n.t(
+                        "已请求暂停且适配器已连接，但电池仍持续放电。可能受固件或适配器供电能力限制，尚未实现适配器供电保持。",
+                        "Hold requested with AC connected, but the battery is still discharging. Firmware or adapter capacity may prevent an AC-powered hold."
+                    )
+                }
+            }
+        }
+    }
+
+    private func setLED(state: MagSafeLEDState) {
+        logger.info("Setting MagSafe LED: \(String(describing: state))")
+        Task {
+            do {
+                try await batteryService.manageMagsafeLED(target: state)
+            } catch {
+                logger.error("Failed to set LED to \(String(describing: state)): \(error)")
+            }
+        }
+    }
+
+    private func updateSleepAssertion(shouldPreventSleep: Bool) {
+        let assertionActive = sleepAssertionID != IOPMAssertionID(kIOPMNullAssertionID)
+
+        if shouldPreventSleep && !assertionActive {
+            let result = IOPMAssertionCreateWithName(
+                kIOPMAssertPreventUserIdleSystemSleep as CFString,
+                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                "Juice: charging toward the configured limit" as CFString,
+                &sleepAssertionID
+            )
+            if result == kIOReturnSuccess {
+                logger.info("Sleep assertion created")
+            } else {
+                logger.error("Failed to create sleep assertion: \(result)")
+            }
+        } else if !shouldPreventSleep && assertionActive {
+            IOPMAssertionRelease(sleepAssertionID)
+            sleepAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
+            logger.info("Sleep assertion released")
+        }
+    }
+
+    func startTopUp() {
+        cancelCalibration(reevaluate: false)
+        forceDischargeActive = false
+        manualPauseActive = false
+        Defaults[.manualPauseActive] = false
+        setTopUpActive(true)
+        evaluate(controlState: batteryService.controlState)
+    }
+
+    func stopTopUp() {
+        setTopUpActive(false)
+        evaluate(controlState: batteryService.controlState)
+    }
+
+    func startCalibration() {
+        Defaults[.calibrationOriginalLimit] = Defaults[.chargeLimit]
+        Defaults[.calibrationHoldUntil] = 0
+        setTopUpActive(false)
+        forceDischargeActive = false
+        manualPauseActive = false
+        Defaults[.manualPauseActive] = false
+        setCalibrationStage(.chargingToFull)
+        evaluate(controlState: batteryService.controlState)
+    }
+
+    func cancelCalibration(reevaluate: Bool = true) {
+        setCalibrationStage(.idle)
+        Defaults[.calibrationHoldUntil] = 0
+        if reevaluate {
+            evaluate(controlState: batteryService.controlState)
+        }
+    }
+
+    func pauseCharging() {
+        setTopUpActive(false)
+        forceDischargeActive = false
+        cancelCalibration(reevaluate: false)
+        manualPauseActive = true
+        Defaults[.manualPauseActive] = true
+        evaluate(controlState: batteryService.controlState)
+    }
+
+    func resumeNormalManagement() {
+        setTopUpActive(false)
+        forceDischargeActive = false
+        cancelCalibration(reevaluate: false)
+        manualPauseActive = false
+        Defaults[.manualPauseActive] = false
+        evaluate(controlState: batteryService.controlState)
+    }
+
+    func startDischarge(to target: Int) {
+        setTopUpActive(false)
+        cancelCalibration(reevaluate: false)
+        manualPauseActive = false
+        Defaults[.manualPauseActive] = false
+        Defaults[.forcedDischargeTarget] = min(max(target, 20), 100)
+        forceDischargeActive = true
+        evaluate(controlState: batteryService.controlState)
+    }
+
+    func toggleChargeLimitOverride() {
+        topUpActive ? stopTopUp() : startTopUp()
+    }
+
+    func toggleForceDischarge() {
+        if forceDischargeActive {
+            resumeNormalManagement()
+        } else {
+            startDischarge(to: Defaults[.chargeLimit])
+        }
+    }
+
+    /// 「恢复正常模式」捷径：电池供电时关闭低电量模式，插电自动恢复原值。
+    func toggleLowPowerOverride() {
+        if lowPowerOverrideActive {
+            restoreLowPowerMode()
+        } else {
+            startLowPowerOverride()
+        }
+    }
+
+    private func startLowPowerOverride() {
+        guard !lowPowerOverrideActive,
+              !batteryService.adapterMetrics.adapterConnected,
+              ProcessInfo.processInfo.isLowPowerModeEnabled
+        else { return }
+        savedLowPowerModeEnabled = true
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await batteryService.setLowPowerMode(enabled: false)
+                lowPowerControlError = nil
+                lowPowerOverrideActive = true
+                logger.info("Low Power Mode temporarily disabled on battery")
+            } catch {
+                savedLowPowerModeEnabled = nil
+                lowPowerControlError = JuiceL10n.t(
+                    "恢复正常模式失败：\(error.localizedDescription)",
+                    "Failed to restore full performance: \(error.localizedDescription)"
+                )
+                logger.error("setLowPowerMode(false) failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func restoreLowPowerMode() {
+        guard lowPowerOverrideActive || savedLowPowerModeEnabled != nil else { return }
+        // 原值恒为 true（仅在系统低电量模式开启时可开启此动作）；万一状态丢失，
+        // 按开启（用户此前的选择）恢复，避免把用户主动开启的模式悄悄关掉。
+        let restore = savedLowPowerModeEnabled ?? true
+        savedLowPowerModeEnabled = nil
+        lowPowerOverrideActive = false
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await batteryService.setLowPowerMode(enabled: restore)
+                lowPowerControlError = nil
+                logger.info("Low Power Mode restored to \(restore)")
+            } catch {
+                lowPowerControlError = JuiceL10n.t(
+                    "低电量模式恢复失败：\(error.localizedDescription)",
+                    "Failed to restore Low Power Mode: \(error.localizedDescription)"
+                )
+                logger.error("setLowPowerMode(\(restore)) failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func prepareForSleep() {
+        wakeTask?.cancel()
+        isSystemSleeping = true
+        verificationTask?.cancel()
+    }
+
+    func resumeFromSleep() {
+        appliedPowerRequest = nil
+        wakeTask?.cancel()
+        wakeTask = Task {
+            await batteryService.refreshAfterWake()
+            guard !Task.isCancelled else { return }
+            isSystemSleeping = false
+            checkControlService()
+        }
+    }
+
+    func configureHelperDisconnectPolicy() {
+        guard Defaults[.manageCharging] else { return }
+        let resetOnDisconnect = !Defaults[.stopChargingWhenAppClosed]
+        Task {
+            do {
+                try batteryService.setResetOnDisconnect(resetOnDisconnect)
+            } catch {
+                logger.warning(
+                    "Could not update helper disconnect policy: \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
+    func checkControlService() {
+        guard Defaults[.manageCharging] else {
+            clearControlErrors()
+            return
+        }
+        guard !ChargingHelperManager.shared.isRunningFromDiskImage else {
+            serviceControlError =
+                ChargingHelperManagerError.runningFromDiskImage.localizedDescription
+            return
+        }
+
+        Task {
+            ControlMonitorLog.write("checkControlService begin")
+            do {
+                try await batteryService.checkChargingHelper()
+                ControlMonitorLog.write("checkControlService OK")
+                clearControlErrors()
+                evaluate(controlState: batteryService.controlState)
+            } catch {
+                let text = JuiceL10n.t(
+                    "后台控制服务未连接：\(error.localizedDescription)",
+                    "Background control service is not connected: \(error.localizedDescription)"
+                )
+                ControlMonitorLog.write("checkControlService FAILED: \(text)")
+                serviceControlError = text
+            }
+        }
+    }
+
+    func retryControlAfterRepair() {
+        appliedPowerRequest = nil
+        clearControlErrors()
+        clearCachedState()
+        evaluate(controlState: batteryService.controlState)
+        checkControlService()
+    }
+
+    /// One-tap repair entry used by the dashboard hero when control fails because
+    /// the background helper lost its authorization. Reuses the same
+    /// re-authorization path as the launch/update prompt, then re-applies the
+    /// power policy through `retryControlAfterRepair`.
+    func attemptQuickRepair() async {
+        guard canQuickRepair else { return }
+        do {
+            try await ChargingHelperManager.shared.repair()
+            retryControlAfterRepair()
+            // Match UpdateService's re-authorization path: tell the user the
+            // one-tap repair actually completed. runModal keeps the popover
+            // open underneath, same as the update-triggered alert.
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = JuiceL10n.t("重新授权完成", "Re-authorization Complete")
+            alert.informativeText = JuiceL10n.t(
+                "后台控制服务已与当前 Juice 重新匹配，充电管理已恢复。",
+                "The helper now matches this Juice build; charging control is available again."
+            )
+            alert.addButton(withTitle: JuiceL10n.t("好", "OK"))
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        } catch {
+            logger.error("QUICK_REPAIR_FAILED \(error.localizedDescription, privacy: .public)")
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = JuiceL10n.t("重新授权未完成", "Re-authorization Failed")
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: JuiceL10n.t("好", "OK"))
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
+    func disableChargingManagement() async throws {
+        guard !isDisablingControl else { return }
+        isDisablingControl = true
+        defer { isDisablingControl = false }
+        powerTask?.cancel()
+        await powerTask?.value
+        try await ChargingHelperManager.shared.uninstall()
+        Defaults[.manageCharging] = false
+        pendingPowerRequest = nil
+        appliedPowerRequest = nil
+        verificationTask?.cancel()
+        powerFlowError = nil
+        powerHoldVerified = false
+        clearControlErrors()
+        operationStatus = .monitoring
+        updateSleepAssertion(shouldPreventSleep: false)
+    }
+
+    private func clearControlErrors() {
+        serviceControlError = nil
+        chargingControlError = nil
+        adapterControlError = nil
+    }
+
+    func handleAutomationURL(_ url: URL) {
+        let action = url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let value = components?.queryItems?
+            .first(where: { $0.name == "value" })?
+            .value
+            .flatMap(Int.init)
+
+        switch action {
+        case "set-limit":
+            if let value {
+                Defaults[.chargeLimit] = min(max(value, 20), 100)
+                resumeNormalManagement()
+            }
+        case "top-up":
+            startTopUp()
+        case "calibrate":
+            startCalibration()
+        case "pause":
+            pauseCharging()
+        case "discharge":
+            startDischarge(to: value ?? Defaults[.chargeLimit])
+        case "resume":
+            resumeNormalManagement()
+        default:
+            logger.warning("Ignored unknown automation URL: \(url.absoluteString)")
+        }
+    }
+
+    func stop() {
+        wakeTask?.cancel()
+        powerTask?.cancel()
+        verificationTask?.cancel()
+        metricsObservation?.cancel()
+        metricsObservation = nil
+        settingsObservation?.cancel()
+        settingsObservation = nil
+        scheduleObservation?.cancel()
+        scheduleObservation = nil
+        updateSleepAssertion(shouldPreventSleep: false)
+    }
+}
