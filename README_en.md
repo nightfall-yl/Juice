@@ -4,83 +4,73 @@ Juice is an independent, open-source macOS menu bar app for Apple Silicon
 MacBooks. It monitors battery and power data and can manage low-level charging
 controls through an explicitly approved privileged helper.
 
-Version 6.0.1 adds secure background updates from the official GitHub Releases
-page. Juice checks stable releases after launch and every six hours, verifies
-the GitHub SHA-256 digest, app signature, bundle identity, version, and arm64
+Juice supports secure background updates from the official GitHub Releases
+page. It checks stable releases after launch and every six hours, verifies the
+GitHub SHA-256 digest, app signature, bundle identity, version, and arm64
 architecture, then replaces the installed app through a rollback-capable helper.
 
-This project does not contain AlDente Pro code, assets, activation logic, or
-modified binaries. It implements similar battery-care workflows from public
-behavior descriptions and GPL-compatible open-source foundations.
+## Version 1.0.0 (Build 1)
 
-## Version 6.1.5 (Build 26)
+Juice is forked from [Aidente](https://github.com/buffoons8-sketch/Aidente) and
+incorporates the BatteryGlyph menu-bar battery rendering from
+[battery-time-menubar](https://github.com/nicholaspsmith/battery-time-menubar);
+its foundation is the GPL-3.0 project
+[Stasis](https://github.com/srimanachanta/Stasis), with
+[SMCKit](https://github.com/srimanachanta/SMCKit) and
+[Defaults](https://github.com/sindresorhus/Defaults). Building on these, Juice
+delivers a major UI overhaul for Apple Silicon, adds peripheral / Bluetooth
+hardware battery monitoring and a new menu-bar charging icon, and resets its
+version to 1.0.0.
 
-Outline of everything shipped since 6.1 (exclusive); intermediate rework is
-not listed:
+**Brand and version**
 
-**Materials and appearance**
+- Fully renamed to Juice: display name, bundle id, Swift module and type
+  prefixes, service labels, signing identity, and repository URL were all
+  switched. The GitHub repository is `nightfall-yl/Juice`.
+- Version reset to 1.0.0 (Build 1), with the bundle id, service label, and
+  signing identity all using fresh Juice identifiers — a clean start as a
+  brand-new app.
 
-- Materials converge to a single rendering entry, following system appearance
-  and Reduce Transparency; in-app material overrides were removed.
-- Dashboard cards reveal the window's L0 glass; colored foregrounds use
-  deepened inks in light mode for readability.
+**Appearance**
+
+- The app icon now uses the Juice character: an 85% three-tone green cell with
+  a face and a layered yellow drinking straw.
+- The menu-bar battery is drawn directly by BatteryGlyph through a
+  drawing-handler `NSImage`, staying crisp on secondary displays. Charging
+  drives the Volta straw-sipping animation, which stops when Reduce Motion is
+  enabled. Readout style and battery-percentage placement continue to apply.
+- Removed the trademark statement from Settings → About → Legal & Open Source;
+  the open-source copy now credits the fork sources Aidente and
+  battery-time-menubar.
 
 **Dashboard**
 
-- Replaced `NSPopover` with a borderless `NSPanel`; outside clicks close it
-  reliably.
-- Long-press editing: hide cards, drag to reorder, with a dock for closed
-  cards.
-- Menu-bar battery icon redrawn in the macOS 15 monochrome template style;
-  fixed inactive display dimming on multi-screen setups.
+- New Accessories card: a horizontal list of connected Bluetooth accessories
+  with their remaining battery, merging system Bluetooth, the accessory power
+  registry, and BLE sources with event-driven refresh; offline devices are
+  hidden entirely.
 
 **Settings**
 
-- Restructured into a System Settings–style split window: glassy sidebar,
-  solid detail pane, no titlebar.
-- "Permission Management" became "Sleep Management"; the control service is
-  auto-detected at launch with one-click re-authorization.
-- Pinned plain-text header doubles as a drag handle, with back / forward
-  buttons backed by a history stack.
-- Dedicated light-mode palette; interface copy completed in Chinese and
-  English.
+- "Battery Number Position" became "Battery Percentage", with options reduced
+  to Hidden / Next to Icon; the In Icon choice was removed.
 
-**Engineering**
+**Charging control**
 
-- App icon rebuilt on the macOS template; fixed the `@Observable` macro build
-  failure with Swift 6.2.4 and the macOS 15.x SDK.
+- Charging-policy persistence and boot restore: when "Stop charge management on
+  app quit" is off, a policy snapshot is written to the root preference domain
+  and restored once at boot by a dedicated LaunchDaemon.
+- Fixed false "charging control inactive" reports on cold start: disconnect
+  policy and health checks are deferred by two seconds and transient
+  communication errors are retried once, so a startup connection failure is no
+  longer recorded as a persistent failure.
+- Added an optional self-signed certificate signing script
+  `BuildSupport/setup-signing.sh`. Signing is anchored to bundle id plus
+  certificate fingerprint, so Bluetooth and other TCC grants survive upgrades;
+  ad-hoc signing remains the fallback when it is not configured.
 
-The charging-policy core is unchanged. See the
-[6.1.5 release notes](BuildSupport/release-notes-6.1.5.md).
-
-## Version 6.1 (Build 21)
-
-The menu-bar battery is horizontal with left-to-right fill. Dark digits and
-charging marks retain one
-color across the state-colored charge and pale gray-blue empty track. The item
-uses 20 points without digits and 26 points with digits inside, including one
-point of padding on each side. Combined power readouts still fit their wattage
-text. Light/dark rendering includes empty, half-full and full batteries, low
-power mode, disabled state colors, and three-digit wattages.
-
-- Firmware holds use the unrounded hardware capacity and round up once when
-  writing the whole-percent boundary. This fixes fractional capacity above the
-  old rounded-down boundary switching an attached MacBook to battery power.
-  Holding above a newly lowered target does not deliberately discharge toward
-  that target. Normal charging still stops at the configured limit.
-- Both held endpoints remain fixed across polling and charge-limit edits until
-  charging resumes or power is disconnected. Awake and sleep holds are stored
-  separately so a temporary sleep boundary cannot replace the awake interval.
-- Paused charging is verified with three fresh power samples and rechecked
-  every eight seconds. Sustained charging or discharging reports a control
-  failure; an accepted register write alone no longer confirms a successful hold.
-- Firmware interval diagnostics include raw capacity, applied endpoints,
-  activation and sleep state. Explicit discharge remains a separate user action.
-
-Short observations on the affected machine showed zero battery power while
-the adapter supplied the system, including limit changes and sleep/wake
-transitions. Sustained sleep, full charge cycles and other firmware remain
-unverified. See [6.1 release notes](BuildSupport/release-notes-6.1.md).
+See the [1.0.0] section of the [changelog](CHANGELOG.md). Historical 6.x
+release notes are under `BuildSupport/release-notes-*.md`.
 
 ## Requirements
 
@@ -114,11 +104,19 @@ disabled rather than forced.
 - Live adapter and battery voltage/current readings inside the power-flow nodes
 - Compact active charger protocol/voltage/current/wattage display in the charge-limit card
 - Direct dashboard toggles for heat protection, sleep pause, and sailing
+- Accessories card in the dashboard: lists connected Bluetooth accessories with
+  their remaining battery, merging system Bluetooth, the accessory power
+  registry, and standard BLE sources with event-driven refresh; offline devices
+  are hidden
 - MagSafe LED states when supported
 - Pause charging while sleeping
-- Optional charging-state preservation after the app quits
+- Optional charging-state preservation after the app quits, with the policy
+  persisted and restored automatically at boot
 - Prevent sleep until the charge limit is reached
 - Scheduled charge limits, Top Up, calibration, pause, and discharge tasks
+- Menu-bar battery icon drawn by BatteryGlyph, with the Volta straw-sipping
+  animation while charging (stops when Reduce Motion is enabled); the battery
+  percentage can be hidden or shown next to the icon
 - Login launch and customizable menu-bar/dashboard display
 - Follow-system language mode plus instant Chinese/English switching
 - Optional Liquid Glass appearance that adapts to macOS 26/27 system materials
@@ -135,9 +133,6 @@ disabled rather than forced.
 - Rollback to the previous app when replacement or relaunch fails
 
 ## Install
-
-Users upgrading from 6.0 must install 6.0.1 manually once because 6.0 did not
-yet contain the updater. Updates after 6.0.1 can be completed inside Juice.
 
 Drag `Juice.app` to `/Applications`, open it, then enable charge management in
 Settings → Charging, then authorize the administrator installation. On later
@@ -211,6 +206,8 @@ versions. Use at your own risk and keep a charger available during calibration.
 
 ## License and attribution
 
-Juice is licensed under GPL-3.0 because it is based on the GPL-3.0 Stasis
-project. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
+Juice is forked from Aidente and based on the GPL-3.0 Stasis project, so it is
+licensed under GPL-3.0; the BatteryGlyph menu-bar battery rendering is
+incorporated from battery-time-menubar (MPL-2.0). See `LICENSE`,
+`LICENSE-MPL-2.0`, and `THIRD_PARTY_NOTICES.md`.
 
