@@ -35,7 +35,7 @@ Juice 派生自 [Aidente](https://github.com/buffoons8-sketch/Aidente)，引入 
 - 冷启动控制状态误报修复：断开策略与健康检查延后 2 秒，瞬时通信错误做一次重试，不再把启动瞬间的建连失败固化为「控制未生效」。
 - 新增可选自签名证书签名脚本 `BuildSupport/setup-signing.sh`，签名按「bundle 标识 + 证书指纹」锚定，跨版本保留蓝牙等 TCC 授权；未配置时仍退回 ad-hoc 签名。
 
-详见 [更新日志](CHANGELOG.md) 的 [1.0.0] 区块。历史 6.x 发行说明见 `BuildSupport/release-notes-*.md`。
+详见 [更新日志](CHANGELOG.md) 的 [1.0.0] 区块。历史 0.6.1.x 发行说明见 `BuildSupport/release-notes-*.md`。
 
 ## 系统要求
 

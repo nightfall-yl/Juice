@@ -69,7 +69,7 @@ version to 1.0.0.
   certificate fingerprint, so Bluetooth and other TCC grants survive upgrades;
   ad-hoc signing remains the fallback when it is not configured.
 
-See the [1.0.0] section of the [changelog](CHANGELOG.md). Historical 6.x
+See the [1.0.0] section of the [changelog](CHANGELOG.md). Historical 0.6.1.x
 release notes are under `BuildSupport/release-notes-*.md`.
 
 ## Requirements
