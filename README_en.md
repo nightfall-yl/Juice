@@ -81,6 +81,37 @@ release notes are under `BuildSupport/release-notes-*.md`.
 Monitoring works without the privileged helper. Unsupported controls are
 disabled rather than forced.
 
+## Firmware updates and charge control
+
+On some Apple Silicon Macs, third-party tools can no longer write the low-level
+SMC charge-control keys. The cause is **firmware**: starting with firmware
+20457.0.125.0.2 (shipped with the macOS 27 developer beta 4), even a helper
+running as root receives "not authorized". This is a system-level change
+affecting charge limiters in general (AlDente, batt, Battery Toolkit, and
+others), not Juice alone.
+
+- On standard macOS 26 (Tahoe) firmware, charge control is unaffected.
+- macOS 27 and systems with the same newer firmware may be affected; macOS 26.7
+  is also believed likely to be affected, but this has not been verified.
+
+On affected machines you may see:
+
+- A configured charge limit having no effect, with the battery still charging
+  to 100%
+- Pause, discharge, calibration, and sailing controls failing to take effect
+- Juice reporting that charging control is inactive
+
+Juice 1.0.0 does not yet support the firmware path that hands charging to the
+native macOS charge limit. If you encounter these issues, use the built-in
+Charge Limit in System Settings → Battery (80 / 85 / 90 / 95 / 100%) to cap
+charging instead. Juice's battery monitoring, power-flow view, health and
+capacity history, and accessory battery readings are unaffected and continue to
+work.
+
+Low-level charge control relies on private interfaces, and future firmware and
+system updates may change their behavior further. Whether charge control is
+available is best judged by what Juice reports at runtime.
+
 ## Features
 
 - Configurable charge limit

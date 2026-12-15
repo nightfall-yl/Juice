@@ -276,7 +276,7 @@ struct SettingsView: View {
             : Color(red: 0.0, green: 0.478, blue: 1.0).opacity(0.80)
     }
 
-    // MARK: Header back / forward navigation (html/settings-prototype.html)
+    // MARK: Header back / forward navigation (Assets/HTML/settings-prototype.html)
 
     private var canGoBack: Bool { navIndex > 0 }
     private var canGoForward: Bool { navIndex < navHistory.count - 1 }

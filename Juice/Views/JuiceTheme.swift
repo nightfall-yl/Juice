@@ -53,7 +53,7 @@ enum JuiceTheme {
     static let permissionColors = [ocean, violet]
 }
 
-// MARK: - Settings card color context (html/settings-prototype.html, 2026-11-11)
+// MARK: - Settings card color context (Assets/HTML/settings-prototype.html, 2026-11-11)
 
 /// A settings card publishes its color pair to every descendant so
 /// "one card = one color pair" holds without rewriting each row's call site.
@@ -110,7 +110,7 @@ extension JuiceTheme {
     }
 }
 
-// MARK: - New Glass surface system (`html/material-evolution.html`, plan A + B + L4)
+// MARK: - New Glass surface system (`Assets/HTML/material-evolution.html`, plan A + B + L4)
 
 /// macOS supplies the glass on surfaces that can sample a backdrop; the app
 /// owns one fixed neutral level scale and one readability promise.
@@ -124,7 +124,7 @@ enum JuiceSurfaceLevel {
 }
 
 enum JuiceSurfaceTokens {
-    /// Fixed values from `html/material-evolution.html` §02 (ex gross-glass):
+    /// Fixed values from `Assets/HTML/material-evolution.html` §02 (ex gross-glass):
     /// light #F4F5F6 / #F8F8F8 /
     /// #FCFCFC, dark #232326 / #28282B / #2D2D31. L1 > L0 and L2 > L0 stay
     /// constant across appearance, container and system state.
@@ -172,7 +172,7 @@ enum JuiceSurfaceTokens {
     }
 
     /// L4 controls: a barely-there fill so the 1pt border stays legible on
-    /// top of live glass. Values from `html/material-evolution.html` §02.
+    /// top of live glass. Values from `Assets/HTML/material-evolution.html` §02.
     static func controlFill(scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color.white.opacity(0.055)

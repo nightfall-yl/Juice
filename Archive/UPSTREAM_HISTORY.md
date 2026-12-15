@@ -1,3 +1,9 @@
+# 上游 Aidente 的贡献
+
+本文件记录 Juice 从上游 [Aidente](https://github.com/buffoons8-sketch/Aidente) 继承的维护与发行验证历史。原文由原作者维护，本地仅将产品名 Aidente 替换为 Juice（以及一处安装步骤按本地实际改写），实测数据、结论与历史描述均保持原貌。内容均为当时快照，不代表当前状态；当前状态以源码、`CHANGELOG.md` 未发布区块与实际验证为准。
+
+<!-- === 源：buffoons8-sketch/Aidente / maintenance-test-notes.md；含 control-service-repair-notes.md 整理后的落地状态 === -->
+
 # Juice 维护与发行验证记录
 
 下方早期章节记录 6.0.1 / Build 19 的未发行测试包，测试包文件名用日期区分。本轮 6.1 / Build 21 的发行验证见末节；旧版号和“未提交或发布”均为当次验证快照。
@@ -38,6 +44,27 @@
 - 公开固件接口研究：<https://github.com/charlie0129/batt/blob/ee86539e977049d9f15d2641f4545c17eabf679f/pkg/smc/charging.go>
 - 部分新固件权限限制反馈：<https://github.com/charlie0129/batt/issues/152>
 
+
+## 后台控制服务落地状态（6.0.2 / Build 20 期间）
+
+> 本节由原 `control-service-repair-notes.md`（上游未发布中间态）整理为落地状态；按上游完成该优化的时间（6.0.2，管理员授权 LaunchDaemon 取代 SMAppService）插入本时间线。
+
+早期 SMAppService 方式被 `OS_REASON_CODESIGNING / Launch Constraint Violation` 拦截，后台"允许"状态不等于可启动。当前方案已整体换成用户明确授权的传统 LaunchDaemon，不再依赖 SMAppService 注册控制服务（`SMAppService` 仅用于登录启动）。
+
+**最终架构**
+
+- 安装：`LocalControlInstaller` 经 `osascript ... with administrator privileges` 调用 `BuildSupport/install_local_control.sh`，由 macOS 系统弹窗接收管理员密码；脚本校验应用与后台的 SHA-256、CDHash 后安装 LaunchDaemon 并写入 cdhash pin。
+- 身份：`Shared/LocalControlIdentity.swift` 定义服务标签、后台目录与 plist 路径的单一事实源；XPC 客户端与后台互相校验固定身份。
+- 启用路径：安装或修复后必须经有超时的 XPC ping 拿到回应才记录成功指纹并打开管理开关；瞬时通信错误各重试一次，失败不静默固化状态。
+- 签名：`build_app.sh` 身份优先级为显式 `JUICE_SIGNING_IDENTITY`（Developer ID，严格无回退）> 钥匙串中的自签名证书（`BuildSupport/setup-signing.sh` 生成，锚定 bundle id + 证书指纹，跨版本保留 TCC 授权）> 警告后退回 ad-hoc。`JUICE_RELEASE_BUILD=1` 禁止 ad-hoc 回退。
+- 检查入口：`--check-control-signing` 只读校验签名身份；`--check-control-service` 会安装 / 注册服务，**有安装副作用，不可当只读诊断**。
+
+**验证与边界**
+
+- 本机管理员安装与 XPC 健康检查通过（`CONTROL_SERVICE_HEALTH_OK`），主程序、后台与 root manifest 的哈希 / CDHash 一致，已正常发行多个版本。
+- 充电相关的实际效果（暂停读回、关闭管理恢复、睡眠唤醒、长时间合盖）始终需按硬件场景单独核实，不能以构建或逻辑回归代替——这一约束沿用至今（见 `AGENTS.md`）。
+- 自签名证书为可选：每台构建机需手动运行一次 `setup-signing.sh`；未配置时退回 ad-hoc，升级后 TCC 授权（如蓝牙）会重置。身份切换（bundle id / 服务标签 / 签名证书）后，已装旧版需重新授权一次后台服务。
+- 早期「诊断纳入启动拦截原因」「注册前校验 Apple 签名团队一致」两项随方案更替已不在当前源码中，属历史中间态，不再保留。
 
 ## 2026-09-24 限充保持修正（本地待实机验收）
 

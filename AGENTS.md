@@ -1,6 +1,6 @@
 # Juice 项目接手约定
 
-- 开始工作先阅读 `CODEX_HANDOFF.md`，再查看实际 Git 状态与相关实现。交接中的历史实测不代表当前机器状态。
+- 开始工作先阅读本文件与 `CHANGELOG.md` 的未发布区块，再查看实际 Git 状态与相关实现。6.x 时代的历史记录已归档：`Archive/UPSTREAM_HISTORY.md`（源自上游 Aidente，保留原文）与 `Archive/JUICE_OPTIMIZATIONS.md`（Juice 自身优化），仅在需要溯源时查阅，其中的实测与版本描述不代表当前状态。
 - 使用中文与用户交流，保留未提交的修改；不要重置、覆盖或重新克隆来替代此工作目录。
 - 当前版本为 1.0.0 / Build 1。只有用户决定发行时才定新版本；未经请求不要提交、推送、打标签或发布 GitHub Release。
 - 这是独立实现，不修改或复用 AlDente 的闭源程序、证书、激活逻辑。
