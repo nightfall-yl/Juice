@@ -50,11 +50,6 @@ version to 1.0.0.
   registry, and BLE sources with event-driven refresh; offline devices are
   hidden entirely.
 
-**Settings**
-
-- "Battery Number Position" became "Battery Percentage", with options reduced
-  to Hidden / Next to Icon; the In Icon choice was removed.
-
 **Charging control**
 
 - Charging-policy persistence and boot restore: when "Stop charge management on
@@ -107,6 +102,12 @@ Charge Limit in System Settings → Battery (80 / 85 / 90 / 95 / 100%) to cap
 charging instead. Juice's battery monitoring, power-flow view, health and
 capacity history, and accessory battery readings are unaffected and continue to
 work.
+
+If you want to keep trying charge control on newer firmware, take a look at the
+upstream project [Aidente](https://github.com/buffoons8-sketch/Aidente). Its 6.2
+release adapts to some newer firmware through the native macOS charge limit.
+Support still depends on the specific Mac model and firmware version, so this
+is not guaranteed to help.
 
 Low-level charge control relies on private interfaces, and future firmware and
 system updates may change their behavior further. Whether charge control is
