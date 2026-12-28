@@ -66,7 +66,7 @@ struct ChargingSettingsView: View {
             ) {
                 JuiceSettingToggle(
                     "启用充电管理",
-                    subtitle: JuiceL10n.t("首次启用需管理员授权安装后台服务", "Administrator authorization is required to install the background service on first enable"),
+                    subtitle: "限制最高充电量，减少电池长期处于满电状态的时间。",
                     icon: "switch.2",
                     colors: JuiceTheme.chargingColors,
                     isOn: Binding(
@@ -140,7 +140,7 @@ struct ChargingSettingsView: View {
 
                     JuiceSettingToggle(
                         "启用自动放电",
-                        subtitle: "到达目标后自动恢复适配器供电",
+                        subtitle: "电量超过充电上限时自动放电，降至上限后恢复适配器供电。",
                         icon: "battery.25percent",
                         colors: JuiceTheme.chargingColors,
                         isOn: $automaticDischarge
@@ -245,8 +245,8 @@ struct ChargingSettingsView: View {
                             : chargeManager.calibrationStage.title,
                         subtitle: chargeManager.calibrationStage == .idle
                             ? JuiceL10n.t(
-                                "执行一次完整的充放电校准流程",
-                                "Run one full charge–discharge calibration cycle"
+                                "执行一次完整的充放电校准流程。",
+                                "Run one full charge–discharge calibration cycle."
                             )
                             : nil,
                         icon: "arrow.triangle.2.circlepath.circle.fill",

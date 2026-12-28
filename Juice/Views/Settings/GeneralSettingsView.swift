@@ -104,7 +104,7 @@ struct GeneralSettingsView: View {
 
                 JuiceSettingToggle(
                     "使用颜色显示电池状态",
-                    subtitle: "充电、接通电源、低电量使用不同颜色",
+                    subtitle: "充电、接通电源、低电量使用不同颜色。",
                     icon: "paintpalette.fill",
                     colors: JuiceTheme.chargingColors,
                     isOn: $showBatteryStateInStatusIcon
@@ -116,7 +116,7 @@ struct GeneralSettingsView: View {
                 // inherits this card's charging colors via the card environment.
                 JuiceSettingToggle(
                     "使用硬件电量百分比",
-                    subtitle: "直接读取电池管理系统的原始数值，而不是 macOS 校准后的显示值",
+                    subtitle: "直接读取电池管理系统的原始数值，而不是 macOS 校准后的显示值。",
                     icon: "battery.100.bolt",
                     colors: JuiceTheme.chargingColors,
                     isOn: $useHardwarePercentage
@@ -129,18 +129,17 @@ struct GeneralSettingsView: View {
                 )
             }
 
-            // 2026-11-18 用户定：登录时启动改用 amber/gold（automation 色对），启动语义。
+            // 2026-12-28 用户定：与「访问仪表盘」同款 headless——不要卡头、不要副标题，
+            // 保留徽章 + 主标题 + 开关；沿用 automation 色对。
             JuiceCard(
-                "登录时启动",
+                "登录时启动 Juice",
                 icon: "power.circle.fill",
                 colors: JuiceTheme.automationColors,
-                headerOutside: true,
-                showsHeaderBadge: false
+                headless: true
             ) {
                 JuiceSettingToggle(
                     "登录时启动 Juice",
-                    subtitle: "登录后自动启动，并在菜单栏显示图标",
-                    icon: "arrow.up.forward.app.fill",
+                    icon: "power.circle.fill",
                     colors: JuiceTheme.automationColors,
                     isOn: $launchAtLogin
                 )
@@ -155,7 +154,7 @@ struct GeneralSettingsView: View {
             ) {
                 JuiceControlRow(
                     "访问仪表盘",
-                    subtitle: "菜单栏图标被系统折叠时，仍然可以打开完整仪表盘。",
+                    subtitle: "随时打开完整仪表盘，无需依赖菜单栏图标。",
                     icon: "macwindow.on.rectangle",
                     colors: JuiceTheme.automationColors
                 ) {

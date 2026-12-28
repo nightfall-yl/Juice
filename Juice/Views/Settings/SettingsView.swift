@@ -9,6 +9,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case permissions = "Permissions"
     case automation = "Automation"
     case diagnostics = "Diagnostics"
+    case systemPermissions = "SystemPermissions"
     case about = "About"
 
     var id: String { rawValue }
@@ -29,6 +30,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .permissions: JuiceL10n.t("睡眠行为", "Sleep Behavior")
         case .automation: JuiceL10n.t("自动化")
         case .diagnostics: JuiceL10n.t("诊断")
+        case .systemPermissions: JuiceL10n.t("系统权限", "System Permissions")
         case .about: JuiceL10n.t("关于")
         }
     }
@@ -45,6 +47,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
             return "calendar.badge.clock"
         case .diagnostics:
             return "waveform.badge.magnifyingglass"
+        case .systemPermissions:
+            return "checkmark.shield.fill"
         case .about:
             return "heart.text.square.fill"
         }
@@ -60,6 +64,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .permissions: JuiceTheme.dashboardColors
         case .automation: JuiceTheme.automationColors
         case .diagnostics: JuiceTheme.aboutColors
+        case .systemPermissions: JuiceTheme.advancedColors
         case .about: JuiceTheme.permissionColors
         }
     }
@@ -412,6 +417,10 @@ struct SettingsView: View {
                         AutomationSettingsView()
                     case .diagnostics:
                         DiagnosticsSettingsView(diagnosticCenter: diagnosticCenter)
+                    case .systemPermissions:
+                        SystemPermissionsSettingsView {
+                            selectFromSidebar(.charging)
+                        }
                     case .about:
                         AboutSettingsView(updateService: updateService)
                     }

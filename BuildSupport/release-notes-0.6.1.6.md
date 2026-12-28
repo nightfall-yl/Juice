@@ -1,4 +1,4 @@
-# Juice 6.1.6 · Build 27
+# Juice 0.6.1.6 · Build 27
 
 ## 更新内容
 

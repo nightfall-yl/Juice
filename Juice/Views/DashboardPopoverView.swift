@@ -783,8 +783,7 @@ struct DashboardPopoverView: View {
                     if !viewModel.peripheralBluetoothAccess.statusText.isEmpty {
                         // 未授权 / 蓝牙关闭等不可用状态：整卡给一条状态说明。
                         HStack(spacing: 8) {
-                            Image(systemName: "bluetooth")
-                                .font(.system(size: 15))
+                            JuiceBluetoothGlyph(size: 15)
                                 .foregroundStyle(.tertiary)
                             Text(viewModel.peripheralBluetoothAccess.statusText)
                                 .font(.system(size: 12))
@@ -1006,8 +1005,8 @@ struct DashboardPopoverView: View {
                 CompactActionRow(
                     title: "暂停充电",
                     subtitle: viewModel.manualPauseActive
-                        ? "当前已暂停，点击恢复管理"
-                        : "保持适配器供电，停止电池充入",
+                        ? "当前已暂停，点击恢复管理。"
+                        : "保持适配器供电，停止电池充入。",
                     icon: viewModel.manualPauseActive ? "pause.fill" : "pause.circle",
                     tint: JuiceTheme.coral,
                     isOn: viewModel.manualPauseActive,
@@ -1017,8 +1016,8 @@ struct DashboardPopoverView: View {
                 CompactActionRow(
                     title: "临时充至 100%",
                     subtitle: JuiceL10n.t(
-                        "完成后恢复 \(displayedChargeLimit)% 充电上限",
-                        "Restore the \(displayedChargeLimit)% charge limit when complete"
+                        "完成后恢复 \(displayedChargeLimit)% 充电上限。",
+                        "Restore the \(displayedChargeLimit)% charge limit when complete."
                     ),
                     icon: "bolt.fill",
                     tint: JuiceTheme.amber,
@@ -1037,7 +1036,7 @@ struct DashboardPopoverView: View {
 
                 CompactActionRow(
                     title: "电池校准",
-                    subtitle: "执行完整充放电校准流程",
+                    subtitle: "执行完整充放电校准流程。",
                     icon: "arrow.triangle.2.circlepath",
                     tint: JuiceTheme.violet,
                     isOn: viewModel.calibrationActive,
@@ -1055,19 +1054,19 @@ struct DashboardPopoverView: View {
     private var lowPowerRowSubtitle: String {
         if viewModel.lowPowerOverrideActive {
             return JuiceL10n.t(
-                "低电量模式已临时关闭，接通电源自动恢复",
-                "Low Power Mode is temporarily off and will be restored on AC power"
+                "低电量模式已临时关闭，接通电源自动恢复。",
+                "Low Power Mode is temporarily off and will be restored on AC power."
             )
         }
         if viewModel.adapterConnected || !viewModel.isLowPowerModeEnabled {
             return JuiceL10n.t(
-                "电池供电且系统低电量模式开启时可用",
-                "Available on battery power while Low Power Mode is on"
+                "电池供电且系统低电量模式开启时可用。",
+                "Available on battery power while Low Power Mode is on."
             )
         }
         return JuiceL10n.t(
-            "电池供电时关闭低电量模式，接通电源自动恢复",
-            "Turn off Low Power Mode on battery; restores automatically on AC power"
+            "电池供电时关闭低电量模式，接通电源自动恢复。",
+            "Turn off Low Power Mode on battery; restores automatically on AC power."
         )
     }
 

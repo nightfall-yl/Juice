@@ -627,18 +627,14 @@ struct JuiceIconBadge: View {
                     endPoint: .bottomTrailing
                 )
             )
-            Image(systemName: icon)
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .symbolRenderingMode(.monochrome)
+            JuiceBadgeIcon(icon: icon, size: size * 0.46)
                 .foregroundStyle(.white)
         }
 
         let tintedBadge = ZStack {
             shape.fill(tint.opacity(0.16))
             shape.strokeBorder(tint.opacity(0.34), lineWidth: 1)
-            Image(systemName: icon)
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .symbolRenderingMode(.monochrome)
+            JuiceBadgeIcon(icon: icon, size: size * 0.46)
                 .foregroundStyle(iconTint)
         }
 
@@ -653,6 +649,48 @@ struct JuiceIconBadge: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// 蓝牙符文 ᛒ。本机 SF Symbols 无 `bluetooth` 符号，自绘路线与 HTML 原型
+/// 的 Lucide `bluetooth` 路径一致（`m7 7 10 10-5 5V2l5 5L7 17`）。
+struct JuiceBluetoothGlyph: View {
+    let size: CGFloat
+
+    var body: some View {
+        Path { path in
+            let s = size / 24
+            path.move(to: CGPoint(x: 7 * s, y: 7 * s))
+            path.addLine(to: CGPoint(x: 17 * s, y: 17 * s))
+            path.addLine(to: CGPoint(x: 12 * s, y: 22 * s))
+            path.addLine(to: CGPoint(x: 12 * s, y: 2 * s))
+            path.addLine(to: CGPoint(x: 17 * s, y: 7 * s))
+            path.addLine(to: CGPoint(x: 7 * s, y: 17 * s))
+        }
+        .stroke(
+            style: StrokeStyle(
+                lineWidth: size / 12,
+                lineCap: .round,
+                lineJoin: .round
+            )
+        )
+        .frame(width: size, height: size)
+    }
+}
+
+/// 徽章图标统一入口：`bluetooth` 走自绘符文，其余走 SF Symbol。
+struct JuiceBadgeIcon: View {
+    let icon: String
+    let size: CGFloat
+
+    var body: some View {
+        if icon == "bluetooth" {
+            JuiceBluetoothGlyph(size: size)
+        } else {
+            Image(systemName: icon)
+                .font(.system(size: size, weight: .semibold))
+                .symbolRenderingMode(.monochrome)
+        }
     }
 }
 

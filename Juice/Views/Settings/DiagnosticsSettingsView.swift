@@ -22,8 +22,8 @@ struct DiagnosticsSettingsView: View {
                     subtitle: diagnosticCenter.isRecording
                         ? nil
                         : JuiceL10n.t(
-                            "平时不会增加高频采样或后台负担",
-                            "No extra high-frequency sampling runs while idle"
+                            "未记录时不会增加高频采样或后台负担。",
+                            "No extra high-frequency sampling or background load while recording is off."
                         ),
                     icon: diagnosticCenter.isRecording
                         ? "record.circle.fill" : "checkmark.shield.fill",
@@ -66,7 +66,7 @@ struct DiagnosticsSettingsView: View {
 
                 JuiceSettingToggle(
                     "包含最近的崩溃报告",
-                    subtitle: "最多收集最近七天内的 5 份 Juice 报告，并自动脱敏",
+                    subtitle: "最多收集最近七天内的 5 份 Juice 报告，并自动脱敏。",
                     icon: "exclamationmark.triangle.fill",
                     colors: JuiceTheme.advancedColors,
                     isOn: $diagnosticCenter.includeCrashReports
@@ -76,7 +76,7 @@ struct DiagnosticsSettingsView: View {
 
                 JuiceSettingToggle(
                     "包含耗电 App 名称",
-                    subtitle: "默认关闭；开启后仅记录导出时的 App 名称与活动估算",
+                    subtitle: "默认关闭；开启后仅记录导出时的 App 名称与活动估算。",
                     icon: "bolt.horizontal.circle.fill",
                     colors: JuiceTheme.chargingColors,
                     isOn: $diagnosticCenter.includeEnergyAppNames

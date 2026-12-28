@@ -274,7 +274,7 @@ private struct NewScheduleTaskView: View {
                     JuiceRowDivider()
                     JuiceSettingToggle(
                         "错过后尽快补做",
-                        subtitle: "Mac 唤醒并运行 Juice 后执行",
+                        subtitle: "Mac 唤醒并运行 Juice 后执行。",
                         icon: "arrow.clockwise.circle.fill",
                         colors: JuiceTheme.automationColors,
                         badgeSize: 22,

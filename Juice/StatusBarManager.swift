@@ -218,30 +218,33 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
         }
 
         let mode = viewModel.chargingMode
-        // Warning colours keep their existing Juice priority (low battery
-        // before Low Power Mode); charging / plugged-in states use the glyph's
-        // own green fill / stuffed glow, and plain states stay template.
+        // 「使用颜色显示电池状态」门控全部彩色状态（低电量红优先于低电量模式黄；
+        // 充电绿 / 插电鼓胀由 BatteryGlyph 依据 charging / plugged 绘制），关闭时
+        // 图标回归纯 template 单色。
         let fillKind: BatteryFill = {
-            if showState && pct <= 20 { return .red }
+            guard showState else { return .none }
+            if pct <= 20 { return .red }
             if viewModel.isLowPowerModeEnabled { return .yellow }
             return .none
         }()
 
-        // `labelColor` is a dynamic colour: inside an offscreen drawing-handler
-        // NSImage it resolves with an alpha below 1, so the template mask paints
-        // the level fill grey instead of solid ink. Use a static, fully opaque
-        // ink picked from the menu bar's own appearance — the same white /
-        // near-black pair the glyph prototype renders with.
-        let appearance = buttonAppearance ?? NSApp.effectiveAppearance
-        let darkInk = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let ink: NSColor = darkInk
-            ? .white
-            : NSColor(calibratedWhite: 0.11, alpha: 1)
+        // Opaque, appearance-resolving ink, as in upstream battery-time-menubar:
+        // the provider runs at DRAW time under each menu bar's real appearance
+        // (white in dark, black in light). That makes even the coloured states
+        // adapt per display — including the fullscreen-reveal dark bar — without
+        // sampling effectiveAppearance (which oscillates during the reveal).
+        // It must be fully opaque: labelColor is only ~85% alpha and would paint
+        // the glyph translucent grey instead of solid menu-bar ink.
+        let ink = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? .white
+                : NSColor(calibratedWhite: 0.11, alpha: 1)
+        }
 
         return BatteryGlyph.image(
             pct: pct,
-            charging: mode == .charging,
-            plugged: mode == .pluggedIn,
+            charging: showState && mode == .charging,
+            plugged: showState && mode == .pluggedIn,
             lead: lead,
             trailing: trailing,
             ink: ink,
@@ -249,10 +252,6 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
             face: true,
             sip: sipPhase
         )
-    }
-
-    private var buttonAppearance: NSAppearance? {
-        statusItem.button?.window?.effectiveAppearance
     }
 
     private var formattedPower: String {
@@ -306,14 +305,13 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
             }
         }
         // While「自动」is selected (resolved to a concrete appearance), follow
-        // live system appearance flips.
-        // Plain states are template images the system recolours per menu bar;
-        // the refresh keeps the coloured states' labelColor ink in step with
-        // the new appearance.
+        // live system appearance flips for the open containers. The menu-bar
+        // glyph needs no redraw: its ink resolves at draw time under each menu
+        // bar's own appearance (and sampling effectiveAppearance here would
+        // re-bake one colour for all displays, and oscillate during a reveal).
         systemAppearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
             Task { @MainActor in
                 self?.applyAppearanceToOpenContainers()
-                self?.refreshStatusIcon()
             }
         }
         // Reduce Motion may be flipped while charging with no glyph refresh

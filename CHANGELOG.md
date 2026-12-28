@@ -2,7 +2,33 @@
 
 记录 Juice 的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，使用中文。
 
-项目当前 bundle 版本为 **1.0.0 / Build 1**（`BuildSupport/Info.plist`、`BuildSupport/ReaderInfo.plist`、`Juice.xcodeproj/project.pbxproj` 六个构建配置与 `AGENTS.md` 已同步）。1.0.0 是 Juice 品牌下的首个正式发行版，由原 0.6.1.7 改名并大幅升级 UI 后重置版本号而来，于 2026-12-14 发行于 `nightfall-yl/Juice`；历史 6.x 发行记录保留在下方各区块。带版本号的发行说明见 `BuildSupport/release-notes-*.md`。
+项目当前 bundle 版本为 **1.0.0 / Build 1**（`BuildSupport/Info.plist`、`BuildSupport/ReaderInfo.plist`、`Juice.xcodeproj/project.pbxproj` 六个构建配置与 `AGENTS.md` 已同步）。1.0.0 是 Juice 品牌下的首个正式发行版，由原 0.6.1.7 改名并大幅升级 UI 后重置版本号而来，于 2026-12-14 发行于 `nightfall-yl/Juice`；历史 0.6.1.x 发行记录保留在下方各区块。带版本号的发行说明见 `BuildSupport/release-notes-*.md`。
+
+## [1.0.1-preview]
+
+### 新增
+
+**设置页与界面**
+
+- **「系统权限」tab**：设置页由 6 项增至 7 项，新增「系统权限」（System Permissions，`checkmark.shield.fill`，`advancedColors`）单卡页，实时列出 Juice 实际申请的两项系统授权——管理员授权（充电控制后台服务是否已安装）与蓝牙（`CBManager.authorization`），按状态显示「已授权 / 未授权」胶囊；未授权时点击胶囊可分别切到「充电管理」页安装后台服务或打开系统蓝牙隐私设置。页面在显示与 App 激活时刷新，不主动弹权限窗；行徽章沿用卡色渐变实底白图标，授权状态只由胶囊表达。
+
+### 变更
+
+**设置页与界面**
+
+- **「登录时启动 Juice」改为 headless 单开关行**：与「访问仪表盘」同款，去掉卡头与副标题，保留徽章（`power.circle.fill`）+ 主标题 + 开关，沿用 `automationColors`。
+- **主副标题对齐实际行为**：通用「访问仪表盘」副标题改为「随时打开完整仪表盘，无需依赖菜单栏图标。」；充电管理「启用充电管理」副标题改为「限制最高充电量，减少电池长期处于满电状态的时间。」、「启用自动放电」改为「电量超过充电上限时自动放电，降至上限后恢复适配器供电。」；睡眠行为「退出 Juice 后保持暂停」改名「退出 Juice 后保持充电控制」，副标题改为「退出后继续按当前充电策略管理，不恢复系统默认。」；诊断「诊断记录未启动」副标题改为「未记录时不会增加高频采样或后台负担。」。全项目活跃副标题（设置页、仪表盘捷径行、计划任务弹窗）中英统一以句号结尾，Swift 源码、`JuiceL10n.swift` 与 HTML 原型三处同步。
+
+**图标**
+
+- **自绘蓝牙符文 ᛒ**：本机 SF Symbols 无 `bluetooth` 符号，新增 `JuiceBluetoothGlyph` / `JuiceBadgeIcon` 作为徽章图标统一入口，符文路径与 HTML 原型一致；系统权限页蓝牙行与仪表盘外设卡蓝牙不可用提示改用自绘符文，替换原先的信号格 / 空白图标。
+
+### 修复
+
+**菜单栏电池**
+
+- **菜单栏图标跟随各屏菜单栏外观**：状态栏图标的 ink 由绘制前采样单一 appearance 烤成静态白/黑，改为 `NSColor(name:dynamicProvider:)` 动态色，在每块屏幕实际绘制时按该屏菜单栏深浅解析（深色底白、浅色底保留原近黑 `calibratedWhite: 0.11`），与上游 `battery-time-menubar` 做法一致。原先充电绿 / 插电鼓胀黄 / 低电量红 / 低电量模式黄这些非 template 状态的 ink 被烤死、两屏同色且不随菜单栏变化，现在连彩色状态也逐屏适配：跟随菜单栏背景自动切白/黑、不随 App 亮暗设置、主屏与拓展屏各自独立。同步删除 `StatusBarManager` 的 `buttonAppearance` 属性；系统 `effectiveAppearance` 变化时不再重绘图标（动态 ink 无需重烤，也避开全屏 reveal 时的震荡），该监听只保留已打开容器的外观同步。
+- **「使用颜色显示电池状态」开关完整生效**：此前该开关仅门控低电量红，充电绿、插电鼓胀与低电量模式黄仍无条件绘制，与文案不符；现全部彩色状态统一受开关门控，关闭时状态栏图标回归纯单色 template。默认开启不变。
 
 ## [1.0.0]-2026-12-14
 

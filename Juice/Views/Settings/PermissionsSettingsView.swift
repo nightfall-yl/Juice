@@ -46,8 +46,8 @@ struct PermissionsSettingsView: View {
 
                 JuiceRowDivider()
                 JuiceSettingToggle(
-                    "退出 Juice 后保持暂停",
-                    subtitle: "退出后保持充电受控状态。",
+                    "退出 Juice 后保持充电控制",
+                    subtitle: "退出后继续按当前充电策略管理，不恢复系统默认。",
                     icon: "door.left.hand.closed",
                     colors: [JuiceTheme.coral, JuiceTheme.amber],
                     isOn: $stopChargingWhenAppClosed
