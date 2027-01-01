@@ -115,7 +115,7 @@ enum JuiceL10n {
         "登录时启动 Juice": "Launch Juice at Login",
         "访问仪表盘": "Dashboard Access",
         "随时打开完整仪表盘，无需依赖菜单栏图标。": "Open the full dashboard anytime without relying on the menu bar icon.",
-        "打开仪表盘": "Open Dashboard",
+        "打开独立仪表盘": "Open Standalone Dashboard",
         "菜单栏": "Menu Bar",
         "菜单栏实时读数": "Live Menu Bar Readout",
         "在电量、功率或两者同时显示之间切换。": "Show battery level, power, or both.",

@@ -2,9 +2,33 @@
 
 记录 Juice 的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，使用中文。
 
-项目当前 bundle 版本为 **1.0.0 / Build 1**（`BuildSupport/Info.plist`、`BuildSupport/ReaderInfo.plist`、`Juice.xcodeproj/project.pbxproj` 六个构建配置与 `AGENTS.md` 已同步）。1.0.0 是 Juice 品牌下的首个正式发行版，由原 0.6.1.7 改名并大幅升级 UI 后重置版本号而来，于 2026-12-14 发行于 `nightfall-yl/Juice`；历史 0.6.1.x 发行记录保留在下方各区块。带版本号的发行说明见 `BuildSupport/release-notes-*.md`。
+项目当前 bundle 版本为 **1.0.2 / Build 2**（`BuildSupport/Info.plist`、`BuildSupport/ReaderInfo.plist`、`Juice.xcodeproj/project.pbxproj` 六个构建配置与 `AGENTS.md` 已同步）。1.0.0 是 Juice 品牌下的首个正式发行版，由原 0.6.1.7 改名并大幅升级 UI 后重置版本号而来，于 2026-12-14 发行于 `nightfall-yl/Juice`；历史 0.6.1.x 发行记录保留在下方各区块。带版本号的发行说明见 `BuildSupport/release-notes-*.md`。
 
-## [1.0.1-preview]
+## [1.0.2]
+
+### 新增
+
+**启动入口与 Dock**
+
+- **Dock 图标与 ⌘Tab 随窗口动态显示**：默认保持 `.accessory`（菜单栏常驻、不占 Dock、不进 ⌘Tab），打开设置页或独立仪表盘时切到 `.regular` 显示 Dock 图标，关闭后切回 `.accessory`；由 `JuiceDockVisibility.sync(excluding:)` 统一维护。
+
+### 变更
+
+**设置页与界面**
+
+- **启动台 / Dock 图标打开设置页**：`applicationShouldHandleReopen` 由弹出独立仪表盘改为打开设置页（默认「通用」tab）；设置页「访问仪表盘」卡动作按钮由「打开仪表盘」改为「打开独立仪表盘」（`Open Standalone Dashboard`），独立仪表盘仅保留 `juice://dashboard` 与 `--dashboard-window` 显式入口。
+
+**授权与后台服务**
+
+- **压缩重新授权后的「授权完成」延迟**：安装脚本 install 模式不再 bootstrap boot-restore（开机仍由 launchd 按 `RunAtLoad` 拉起），去掉固定 `sleep 1` 改为 0.1s 有界轮询确认 daemon running；`ChargingHelperManager.ping()` 瞬时失败重试间隔 800ms→200ms，保留阻塞 ping 作为授权成功的握手。
+
+### 修复
+
+**授权与后台服务**
+
+- **管理员授权被拒绝或失败后关闭「启用充电管理」**：`revokeUserAuthorization()` 统一在启动重新授权、仪表盘一键修复与设置页手动开启三条失败路径回滚 `Defaults[.manageCharging]`；`refreshStatus()` 增加 `.requiresApproval` 中间态（偏好开启但服务未授权），使设置页开关 50% 变淡、诊断状态准确，不再出现「未授权却显示已开启」。
+
+## [1.0.1]
 
 ### 新增
 

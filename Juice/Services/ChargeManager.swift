@@ -898,6 +898,7 @@ class ChargeManager {
             alert.runModal()
         } catch {
             logger.error("QUICK_REPAIR_FAILED \(error.localizedDescription, privacy: .public)")
+            ChargingHelperManager.shared.revokeUserAuthorization()
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = JuiceL10n.t("重新授权未完成", "Re-authorization Failed")

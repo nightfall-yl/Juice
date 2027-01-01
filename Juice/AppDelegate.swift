@@ -230,7 +230,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         hasVisibleWindows flag: Bool
     ) -> Bool {
         guard statusBarManager != nil else { return false }
-        statusBarManager.showDashboardWindow()
+        // 启动台 / Dock 图标是设置入口；独立仪表盘只保留给 juice://dashboard 与 --dashboard-window。
+        settingsWindowController.showSettings()
         return true
     }
 
@@ -243,5 +244,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         chargeManager.stop()
         batteryService.stop()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+}
+
+/// Dock 图标与 ⌘Tab 跟随「是否存在可见的常规窗口」：菜单栏常驻时不占 Dock，
+/// 打开设置页或独立仪表盘时临时切到 .regular，关闭后回到 .accessory。
+@MainActor enum JuiceDockVisibility {
+    static func sync(excluding closingWindow: NSWindow? = nil) {
+        let hasVisibleWindow = NSApp.windows.contains { window in
+            guard window !== closingWindow, window.isVisible else { return false }
+            return window.styleMask.contains(.titled) && !(window is NSPanel)
+        }
+        NSApp.setActivationPolicy(hasVisibleWindow ? .regular : .accessory)
     }
 }

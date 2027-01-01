@@ -463,10 +463,11 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
 
     func showDashboardWindow() {
         if let dashboardWindow {
-            NSApp.activate(ignoringOtherApps: true)
             dashboardWindow.appearance = appearanceForSetting
             dashboardWindow.makeKeyAndOrderFront(nil)
             dashboardWindow.orderFrontRegardless()
+            JuiceDockVisibility.sync()
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
 
@@ -509,9 +510,10 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
 
         dashboardWindow = window
         viewModel.menuWillOpen()
-        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+        JuiceDockVisibility.sync()
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     func showPopoverForPreview() {
@@ -565,6 +567,7 @@ final class StatusBarManager: NSObject, NSWindowDelegate {
     nonisolated func windowWillClose(_ notification: Notification) {
         MainActor.assumeIsolated {
             guard let closedWindow = notification.object as? NSWindow else { return }
+            JuiceDockVisibility.sync(excluding: closedWindow)
             if closedWindow === dashboardWindow {
                 dashboardWindow = nil
                 viewModel.menuDidClose()

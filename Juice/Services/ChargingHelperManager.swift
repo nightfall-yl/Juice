@@ -1,3 +1,4 @@
+import Defaults
 import Foundation
 import JuiceShared
 import CryptoKit
@@ -35,7 +36,18 @@ final class ChargingHelperManager {
     private init() { refreshStatus() }
 
     func refreshStatus() {
-        helperStatus = LocalControlInstaller.installedMatchesCurrentApp() ? .installed : .notInstalled
+        if LocalControlInstaller.installedMatchesCurrentApp() {
+            helperStatus = .installed
+        } else {
+            // 偏好仍要求充电管理但后台服务未授权：标记为待授权，设置页据此淡化开关。
+            helperStatus = Defaults[.manageCharging] ? .requiresApproval : .notInstalled
+        }
+    }
+
+    /// 管理员授权被拒绝或失败后撤销「启用充电管理」，避免开关显示已开启而实际未受控。
+    func revokeUserAuthorization() {
+        Defaults[.manageCharging] = false
+        refreshStatus()
     }
 
     /// Drops a stale failure recorded while the daemon was restarting (the
@@ -143,7 +155,7 @@ final class ChargingHelperManager {
             guard retryable else { throw error }
             ControlMonitorLog.write("ping transient failure: \(error.localizedDescription), retrying once")
             disconnect()
-            try? await Task.sleep(for: .milliseconds(800))
+            try? await Task.sleep(for: .milliseconds(200))
             try await pingOnce(timeout: 15)
         }
         logger.notice("LOCAL_CONTROL_HEALTH_OK")

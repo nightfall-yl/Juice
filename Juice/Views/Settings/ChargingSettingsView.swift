@@ -377,7 +377,7 @@ struct ChargingSettingsView: View {
         .juiceInstallErrorAlert($installError)
     }
 
-    private func toggleManageCharging(_ enabled: Bool) {
+    @MainActor private func toggleManageCharging(_ enabled: Bool) {
         Task {
             do {
                 if enabled {
@@ -388,6 +388,7 @@ struct ChargingSettingsView: View {
                 }
             } catch {
                 logger.error("Failed to \(enabled ? "install" : "uninstall") charging helper: \(error)")
+                if enabled { helperManager.revokeUserAuthorization() }
                 installError = error.localizedDescription
             }
         }

@@ -946,6 +946,7 @@ final class UpdateService {
             alert.addButton(withTitle: JuiceL10n.t("好", "OK"))
             present(alert) { _ in }
         } catch {
+            ChargingHelperManager.shared.revokeUserAuthorization()
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = JuiceL10n.t("重新授权未完成", "Re-authorization Failed")

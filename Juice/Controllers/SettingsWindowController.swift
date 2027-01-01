@@ -190,6 +190,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         newWindow.isReleasedWhenClosed = false
         newWindow.delegate = self
         newWindow.makeKeyAndOrderFront(nil)
+        JuiceDockVisibility.sync()
 
         NSApp.activate(ignoringOtherApps: true)
 
@@ -215,6 +216,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             // Accessory belongs to the closing window; reset so a later
             // showSettings() installs a fresh one for the new window.
             titlebarAccessory = nil
+            JuiceDockVisibility.sync(excluding: notification.object as? NSWindow)
         }
     }
 }

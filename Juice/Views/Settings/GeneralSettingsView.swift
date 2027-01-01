@@ -163,7 +163,7 @@ struct GeneralSettingsView: View {
                             NSWorkspace.shared.open(url)
                         }
                     } label: {
-                        Label(JuiceL10n.t("打开仪表盘"), systemImage: "macwindow")
+                        Label(JuiceL10n.t("打开独立仪表盘"), systemImage: "macwindow")
                     }
                     .buttonStyle(
                         JuiceActionButtonStyle(colors: JuiceTheme.automationColors)

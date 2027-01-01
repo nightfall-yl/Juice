@@ -216,12 +216,16 @@ mv "$stage/new-launch.plist" "$plist"
 mv "$stage/new-boot.plist" "$boot_plist"
 launchctl enable "system/$label"
 launchctl bootstrap system "$plist"
-# Boot restore: bootstrap runs it immediately (RunAtLoad=true), the process
-# applies the snapshot once and exits. Do not kickstart or keep it alive.
+# Boot restore is loaded by launchd at boot (RunAtLoad=true). Do not bootstrap
+# it during install: running it here competes with the main daemon's SMC probe
+# and delays the app's first XPC health check.
 launchctl enable "system/$boot_label"
-launchctl bootstrap system "$boot_plist"
 launchctl kickstart "system/$label"
-sleep 1
-launchctl print "system/$label" | grep -q 'state = running'
+i=0
+while ! launchctl print "system/$label" | grep -q 'state = running'; do
+    i=$((i + 1))
+    test "$i" -ge 20 || /bin/sleep 0.1
+done
+launchctl print "system/$label" | grep -q 'state = running' || fail 'Control service did not start'
 changed=0
 echo "INSTALLED; recovery backup: $stage"
